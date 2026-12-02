@@ -2,7 +2,7 @@
 import{IsEmail,IsString,MinLength} from 'class-validator';
 
 export class LoginDto{
-    @IsEmail()
+    @IsEmail({},{message:'El Mail es obligatorio'})
     email: string;
 
     @IsString()
