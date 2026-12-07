@@ -22,6 +22,11 @@ export class JwtAuthGuard implements CanActivate {
   ) {}
 
   async canActivate(contexto: ExecutionContext): Promise<boolean> {
+    // 0. Solo para HTTP. Los WebSockets se autentican al conectarse (ver PedidosGateway).
+    if (contexto.getType() !== 'http') {
+      return true;
+    }
+
     // 1. ¿El endpoint o su controller tienen @Publico()? Entonces pasa sin token.
     const esPublico = this.reflector.getAllAndOverride<boolean>(ES_PUBLICO, [
       contexto.getHandler(),

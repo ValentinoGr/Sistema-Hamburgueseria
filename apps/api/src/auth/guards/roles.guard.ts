@@ -16,6 +16,11 @@ export class RolesGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
   canActivate(contexto: ExecutionContext): boolean {
+    // Solo para HTTP (los WebSockets no usan @Roles)
+    if (contexto.getType() !== 'http') {
+      return true;
+    }
+
     const rolesPermitidos = this.reflector.getAllAndOverride<Rol[] | undefined>(ROLES, [
       contexto.getHandler(),
       contexto.getClass(),
