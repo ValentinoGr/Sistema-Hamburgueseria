@@ -2,8 +2,11 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import PanelPersonalizacion from '../componentes/PanelPersonalizacion'
 import SeccionCategoria from '../componentes/SeccionCategoria'
+import VolverAlPanel from '../componentes/VolverAlPanel'
 import { useCarrito } from '../contexto/carritoContexto'
-import { cartaMock } from '../datos/cartaMock'
+import { useCargar } from '../hooks/useCargar'
+import { obtenerCarta } from '../servicios/carta'
+import { obtenerEstadoLocal } from '../servicios/local'
 import type { Producto } from '../tipos/carta'
 import type { ItemCarrito } from '../tipos/carrito'
 import { formatearPrecio } from '../utilidades/formato'
@@ -11,8 +14,10 @@ import { formatearPrecio } from '../utilidades/formato'
 import logo from '../assets/logo_burger_pinta.jpg'
 
 export default function PaginaCarta() {
-  // Por ahora usamos datos falsos. Más adelante esto será un fetch a GET /api/carta.
-  const carta = cartaMock
+  // Por ahora la carta es simulada (servicios/carta.ts). Más adelante esa función hace un fetch a GET /api/carta.
+  const { datos, cargando, error } = useCargar(obtenerCarta)
+  const carta = datos ?? []
+  const { datos: local } = useCargar(obtenerEstadoLocal)
 
   // El carrito ya no vive acá: lo tomamos del Context compartido por toda la app.
   const { cantidadTotal, subtotal, agregar } = useCarrito()
@@ -29,7 +34,11 @@ export default function PaginaCarta() {
     <div className="min-h-screen bg-stone-50">
       {/* sticky top-0: la barra queda fija arriba mientras se hace scroll */}
       <header className="sticky top-0 z-10 bg-marca shadow-md">
-        <div className="mx-auto max-w-2xl px-4 pt-2">
+        <div className="relative mx-auto max-w-2xl px-4 pt-2">
+          {/* Solo para el ADMIN: vuelve al panel. Va a la izquierda del logo, sin moverlo del centro. */}
+          <div className="absolute left-2 top-2">
+            <VolverAlPanel />
+          </div>
           {/* El logo ya incluye el nombre, así que el texto alternativo hace de título para lectores de pantalla */}
           <h1 className="flex justify-center">
             <img src={logo} alt="Burger Pinta" className="logo-recortado size-16" />
@@ -52,6 +61,20 @@ export default function PaginaCarta() {
       </header>
 
       <main className="mx-auto flex max-w-2xl flex-col gap-8 px-4 py-6 pb-28">
+        {/* Si el local no atiende, se avisa desde la carta y no recién al llegar al checkout */}
+        {local && !local.aceptaPedidos && (
+          <p role="status" className="rounded-lg bg-amber-50 p-3 font-semibold text-amber-900">
+            {local.pedidosPausados
+              ? 'Por el momento no estamos recibiendo pedidos. Podés mirar la carta y volver en un rato.'
+              : 'Estamos cerrados. Podés mirar la carta, pero todavía no se puede pedir.'}
+          </p>
+        )}
+        {cargando && <p className="text-stone-600">Cargando la carta...</p>}
+        {error && (
+          <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">
+            No pudimos cargar la carta. Recargá la página para volver a intentar.
+          </p>
+        )}
         {carta.map((categoria) => (
           <SeccionCategoria key={categoria.id} categoria={categoria} alSeleccionar={setProductoSeleccionado} />
         ))}

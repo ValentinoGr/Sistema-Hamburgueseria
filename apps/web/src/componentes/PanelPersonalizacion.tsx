@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { useDialogo } from '../hooks/useDialogo'
 import type { Producto } from '../tipos/carta'
 import type { ItemCarrito } from '../tipos/carrito'
 import { formatearPrecio } from '../utilidades/formato'
 import { generarId } from '../utilidades/ids'
+import { alternarId } from '../utilidades/listas'
 import { precioUnitario } from '../utilidades/precios'
 import SelectorCantidad from './SelectorCantidad'
 
@@ -10,11 +12,6 @@ interface Props {
   producto: Producto
   alCerrar: () => void
   alAgregar: (item: ItemCarrito) => void
-}
-
-// Si el id está en la lista lo saca, y si no está lo agrega. Sirve para los checkboxes.
-function alternar(ids: number[], id: number): number[] {
-  return ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]
 }
 
 export default function PanelPersonalizacion({ producto, alCerrar, alAgregar }: Props) {
@@ -26,20 +23,8 @@ export default function PanelPersonalizacion({ producto, alCerrar, alAgregar }: 
   const [nota, setNota] = useState('')
   const [cantidad, setCantidad] = useState(1)
 
-  // useEffect corre código "de afuera" de React: acá, escuchar la tecla Escape y bloquear el scroll de la página.
-  // La función que devolvemos se ejecuta al cerrar el panel, para deshacer lo que hicimos.
-  useEffect(() => {
-    function alPresionarTecla(evento: KeyboardEvent) {
-      if (evento.key === 'Escape') alCerrar()
-    }
-    document.addEventListener('keydown', alPresionarTecla)
-    const overflowPrevio = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.removeEventListener('keydown', alPresionarTecla)
-      document.body.style.overflow = overflowPrevio
-    }
-  }, [alCerrar])
+  // Escape cierra el panel y la página de atrás no se desplaza mientras está abierto
+  useDialogo(alCerrar)
 
   // Datos derivados: se calculan en cada dibujo a partir del estado, no hace falta guardarlos.
   const tamanoElegido = producto.tamanos.find((t) => t.id === tamanoId) ?? null
@@ -125,7 +110,7 @@ export default function PanelPersonalizacion({ producto, alCerrar, alAgregar }: 
                     <input
                       type="checkbox"
                       checked={extraIds.includes(extra.id)}
-                      onChange={() => setExtraIds(alternar(extraIds, extra.id))}
+                      onChange={() => setExtraIds(alternarId(extraIds, extra.id))}
                       className="size-5 accent-marca"
                     />
                     <span className="flex-1 text-tinta">{extra.nombre}</span>
@@ -145,7 +130,7 @@ export default function PanelPersonalizacion({ producto, alCerrar, alAgregar }: 
                     <input
                       type="checkbox"
                       checked={sinIngredienteIds.includes(ingrediente.id)}
-                      onChange={() => setSinIngredienteIds(alternar(sinIngredienteIds, ingrediente.id))}
+                      onChange={() => setSinIngredienteIds(alternarId(sinIngredienteIds, ingrediente.id))}
                       className="size-5 accent-marca"
                     />
                     <span className="flex-1 text-tinta">Sin {ingrediente.nombre.toLowerCase()}</span>

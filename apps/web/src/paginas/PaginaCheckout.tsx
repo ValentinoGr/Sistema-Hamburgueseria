@@ -81,7 +81,8 @@ export default function PaginaCheckout() {
   const falloCarga = zonas.error || local.error
   const localCerrado = local.datos !== null && !local.datos.abierto
   const localPausado = local.datos !== null && local.datos.pedidosPausados
-  const puedePedir = !cargandoDatos && !falloCarga && !localCerrado && !localPausado
+  // aceptaPedidos ya viene calculado por el back (abierto y sin pausa): es el que habilita el botón
+  const puedePedir = !cargandoDatos && !falloCarga && local.datos?.aceptaPedidos === true
 
   async function enviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault() // sin esto el navegador recargaría la página al enviar el formulario
@@ -106,8 +107,9 @@ export default function PaginaCheckout() {
       // Primero navegamos y después vaciamos: si fuera al revés, el carrito vacío nos mandaría de vuelta a /carrito.
       navegar(`/seguimiento/${creado.tokenSeguimiento}`)
       vaciar()
-    } catch {
-      setErrorEnvio('No pudimos enviar tu pedido. Probá de nuevo en un momento.')
+    } catch (error) {
+      // El mensaje explica la causa cuando se conoce (por ejemplo, un producto que se quedó sin stock)
+      setErrorEnvio(error instanceof Error ? error.message : 'No pudimos enviar tu pedido. Probá de nuevo en un momento.')
       setEnviando(false)
     }
   }
