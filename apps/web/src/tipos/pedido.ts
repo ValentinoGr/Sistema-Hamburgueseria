@@ -1,11 +1,16 @@
-// Tipos del pedido y del local. Siguen el contrato de API propuesto (POST /api/pedidos, GET /api/zonas-envio, GET /api/local/estado).
-// TEMPORAL: cuando exista packages/shared, estos tipos se reemplazan por un import de ahí.
-// Los valores en mayúsculas coinciden con los enums del CLAUDE.md (TipoEntrega, MedioPago).
+// Tipos del pedido y del local. Siguen el contrato de API confirmado con el back.
+// TEMPORAL: cuando packages/shared esté en main, estos tipos se reemplazan por un import de ahí
+// (import { EstadoPedido } from '@hamburgueseria/shared').
+// Los valores en mayúsculas coinciden con los enums del CLAUDE.md.
 
 export type TipoEntrega = 'DELIVERY' | 'RETIRO'
 export type MedioPago = 'TRANSFERENCIA' | 'EFECTIVO' | 'MERCADO_PAGO'
 export type EstadoPedido = 'NUEVO' | 'EN_PREPARACION' | 'LISTO' | 'EN_CAMINO' | 'ENTREGADO' | 'CANCELADO'
 export type EstadoPago = 'PENDIENTE' | 'CONFIRMADO' | 'RECHAZADO'
+export type OrigenPedido = 'WEB' | 'CAJA'
+export type MotivoCancelacion = 'CLIENTE_DESISTIO' | 'SIN_STOCK' | 'PAGO_NO_RECIBIDO' | 'OTRO'
+
+// ---- Local y zonas (GET /api/zonas-envio y GET /api/local/estado) ----
 
 export interface ZonaEnvio {
   id: number
@@ -13,11 +18,25 @@ export interface ZonaEnvio {
   costo: number // pesos enteros
 }
 
-export interface EstadoLocal {
-  abierto: boolean // dentro del horario de atención
-  pedidosPausados: boolean // el dueño pausó los pedidos manualmente
-  aliasTransferencia: string
+export interface HorarioAtencion {
+  diaSemana: number // 0 = domingo ... 6 = sábado
+  abre: string // "HH:mm"
+  cierra: string // "HH:mm". Puede ser menor que "abre": el turno cruza la medianoche
 }
+
+export interface EstadoLocal {
+  abierto: boolean // dentro del horario (lo calcula el back con hora de Argentina)
+  pedidosPausados: boolean // el dueño pausó los pedidos a mano
+  aceptaPedidos: boolean // abierto && !pedidosPausados. Es el que se usa para habilitar el checkout.
+  nombreLocal: string
+  telefono: string
+  aliasTransferencia: string
+  cbu: string | null
+  minutosAlerta: number // a partir de cuántos minutos la cocina marca un ticket en rojo
+  horarios: HorarioAtencion[]
+}
+
+// ---- Crear un pedido (POST /api/pedidos) ----
 
 // Lo que el front le manda al back: SOLO ids y cantidades, nunca precios ni totales.
 export interface ItemPedidoDto {
@@ -39,7 +58,21 @@ export interface CrearPedidoDto {
   items: ItemPedidoDto[]
 }
 
-// Un ítem tal como se muestra en el seguimiento. Los precios y nombres son los del momento del pedido (snapshot).
+// Lo que el back responde al crear el pedido: los montos los calcula él.
+// Si el local está cerrado o pausado, responde 409 en lugar de esto.
+export interface PedidoCreado {
+  numero: number
+  fecha: string // día comercial, "YYYY-MM-DD"
+  tokenSeguimiento: string
+  estado: EstadoPedido
+  subtotal: number
+  costoEnvio: number
+  total: number
+}
+
+// ---- Seguimiento del cliente (GET /api/pedidos/seguimiento/:token y evento "pedido:estado" del cliente) ----
+// Es una vista SIN teléfono ni ids internos. Los precios y nombres son los del momento del pedido (snapshot).
+
 export interface ItemSeguimiento {
   nombreProducto: string
   tamanoNombre: string | null
@@ -50,26 +83,72 @@ export interface ItemSeguimiento {
   precioTotal: number // (precio unitario + extras) x cantidad
 }
 
-// Respuesta de GET /api/pedidos/seguimiento/:token. No incluye ids internos.
-export interface PedidoSeguimiento {
-  numero: number
+export interface CambioEstado {
   estado: EstadoPedido
-  tipoEntrega: TipoEntrega
-  medioPago: MedioPago
-  estadoPago: EstadoPago
-  items: ItemSeguimiento[]
-  subtotal: number
-  costoEnvio: number
-  total: number
+  en: string // ISO 8601
 }
 
-// Lo que el back responde al crear el pedido: los montos los calcula él.
-export interface PedidoCreado {
+export interface PedidoSeguimiento {
   numero: number
-  fecha: string // día comercial, "YYYY-MM-DD"
-  tokenSeguimiento: string
+  fecha: string
   estado: EstadoPedido
+  creadoEn: string // ISO 8601
+  clienteNombre: string
+  tipoEntrega: TipoEntrega
+  zonaNombre: string | null
+  direccion: string | null
+  medioPago: MedioPago
+  estadoPago: EstadoPago
+  motivoCancelacion: MotivoCancelacion | null // detalleCancelacion es interno y no se expone
   subtotal: number
   costoEnvio: number
   total: number
+  items: ItemSeguimiento[]
+  historial: CambioEstado[]
+}
+
+// ---- Pedido para el personal: cocina, caja y admin (GET /api/pedidos y eventos "pedido:nuevo" / "pedido:estado" / "pedido:pago") ----
+
+export interface ExtraPersonal {
+  nombre: string
+  precio: number
+}
+
+export interface ItemPersonal {
+  id: number
+  nombreProducto: string
+  tamanoNombre: string | null
+  cantidad: number
+  precioUnitario: number
+  extras: ExtraPersonal[]
+  sinIngredientes: string[]
+  nota: string | null
+  precioTotal: number
+}
+
+export interface PedidoPersonal {
+  id: number
+  numero: number
+  fecha: string
+  tokenSeguimiento: string // caja lo usa para pasarle el enlace al cliente en pedidos telefónicos
+  origen: OrigenPedido
+  estado: EstadoPedido
+  creadoEn: string
+  actualizadoEn: string
+  clienteNombre: string
+  clienteTelefono: string
+  tipoEntrega: TipoEntrega
+  zona: { id: number; nombre: string } | null // null en RETIRO
+  direccion: string | null // null en RETIRO
+  medioPago: MedioPago
+  estadoPago: EstadoPago
+  pagoConfirmadoEn: string | null
+  motivoCancelacion: MotivoCancelacion | null
+  detalleCancelacion: string | null
+  canceladoPor: string | null // TEMPORAL: nombre de quien canceló (el back real lo guarda como usuario del cambio de estado)
+  subtotal: number
+  costoEnvio: number
+  total: number
+  items: ItemPersonal[]
+  historial: CambioEstado[] // TEMPORAL: cada transición de estado. En el back real es PedidoCambioEstado.
 }

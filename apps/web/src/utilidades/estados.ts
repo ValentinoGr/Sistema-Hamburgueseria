@@ -15,6 +15,23 @@ export function siguienteEstado(estado: EstadoPedido, tipoEntrega: TipoEntrega):
   return indice === -1 ? null : (pasos[indice + 1] ?? null)
 }
 
+// Texto del botón de la cocina, según a qué estado pasa el pedido al tocarlo.
+export function textoAvanzar(estado: EstadoPedido, tipoEntrega: TipoEntrega): string {
+  switch (estado) {
+    case 'NUEVO':
+      return 'Empezar a preparar'
+    case 'EN_PREPARACION':
+      return 'Marcar listo'
+    case 'LISTO':
+      return tipoEntrega === 'DELIVERY' ? 'Salió en camino' : 'Entregado'
+    case 'EN_CAMINO':
+      return 'Entregado'
+    case 'ENTREGADO':
+    case 'CANCELADO':
+      return ''
+  }
+}
+
 // Texto para el cliente. LISTO cambia según cómo recibe el pedido.
 export function textoEstado(estado: EstadoPedido, tipoEntrega: TipoEntrega): string {
   switch (estado) {
