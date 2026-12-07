@@ -13,10 +13,22 @@ export interface ZonaEnvio {
   costo: number // pesos enteros
 }
 
+export interface HorarioAtencion {
+  diaSemana: number // 0 = domingo ... 6 = sábado
+  abre: string // "HH:mm"
+  cierra: string // "HH:mm"
+}
+
+// Respuesta de GET /api/local/estado
 export interface EstadoLocal {
-  abierto: boolean // dentro del horario de atención
+  nombreLocal: string
+  telefono: string | null
+  abierto: boolean // se puede pedir ahora: en horario y sin pausa
+  enHorario: boolean // dentro del horario de atención
   pedidosPausados: boolean // el dueño pausó los pedidos manualmente
-  aliasTransferencia: string
+  horarios: HorarioAtencion[]
+  aliasTransferencia: string | null // null si el dueño todavía no lo cargó
+  cbu: string | null
 }
 
 // Lo que el front le manda al back: SOLO ids y cantidades, nunca precios ni totales.
@@ -53,6 +65,8 @@ export interface ItemSeguimiento {
 // Respuesta de GET /api/pedidos/seguimiento/:token. No incluye ids internos.
 export interface PedidoSeguimiento {
   numero: number
+  fecha: string // día comercial, "YYYY-MM-DD"
+  creadoEn: string // ISO 8601
   estado: EstadoPedido
   tipoEntrega: TipoEntrega
   medioPago: MedioPago

@@ -6,6 +6,7 @@ import { useCarrito } from '../contexto/carritoContexto'
 import { useCargar } from '../hooks/useCargar'
 import { obtenerEstadoLocal, obtenerZonasEnvio } from '../servicios/local'
 import { armarItemsDto, crearPedido } from '../servicios/pedidos'
+import { mensajeDeError } from '../servicios/api'
 import type { CrearPedidoDto, MedioPago, TipoEntrega } from '../tipos/pedido'
 import { formatearPrecio } from '../utilidades/formato'
 
@@ -106,8 +107,9 @@ export default function PaginaCheckout() {
       // Primero navegamos y después vaciamos: si fuera al revés, el carrito vacío nos mandaría de vuelta a /carrito.
       navegar(`/seguimiento/${creado.tokenSeguimiento}`)
       vaciar()
-    } catch {
-      setErrorEnvio('No pudimos enviar tu pedido. Probá de nuevo en un momento.')
+    } catch (error) {
+      // El back explica el motivo (local cerrado, producto sin stock, etc.); si no, un mensaje general.
+      setErrorEnvio(mensajeDeError(error, 'No pudimos enviar tu pedido. Probá de nuevo en un momento.'))
       setEnviando(false)
     }
   }
@@ -226,7 +228,7 @@ export default function PaginaCheckout() {
               alElegir={() => cambiar('medioPago', 'EFECTIVO')}
             />
             {/* Mercado Pago es de la etapa 2, por eso todavía no aparece */}
-            {valores.medioPago === 'TRANSFERENCIA' && local.datos && (
+            {valores.medioPago === 'TRANSFERENCIA' && local.datos?.aliasTransferencia && (
               <p className="rounded-lg bg-stone-100 p-3 text-sm text-stone-700">
                 Alias para transferir: <strong>{local.datos.aliasTransferencia}</strong>
               </p>

@@ -1,16 +1,12 @@
-import { estadoLocalMock, zonasMock } from '../datos/localMock'
 import type { EstadoLocal, ZonaEnvio } from '../tipos/pedido'
-import { esperar } from '../utilidades/tiempo'
+import { pedirApi } from './api'
 
-// TEMPORAL: simulan la API. Cuando exista, cada función hace un fetch y el resto de la app no cambia.
-// Son async (devuelven una Promise) igual que lo será el fetch real: el código que las usa ya queda preparado.
-
-export async function obtenerZonasEnvio(): Promise<ZonaEnvio[]> {
-  await esperar(300)
-  return zonasMock // luego: fetch('/api/zonas-envio')
+// GET /api/zonas-envio: solo las zonas activas, ordenadas por costo.
+export function obtenerZonasEnvio(): Promise<ZonaEnvio[]> {
+  return pedirApi<ZonaEnvio[]>('/zonas-envio')
 }
 
-export async function obtenerEstadoLocal(): Promise<EstadoLocal> {
-  await esperar(300)
-  return estadoLocalMock // luego: fetch('/api/local/estado')
+// GET /api/local/estado: si está abierto (horario + pausa) y los datos para transferir.
+export function obtenerEstadoLocal(): Promise<EstadoLocal> {
+  return pedirApi<EstadoLocal>('/local/estado')
 }

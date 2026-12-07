@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom'
 import PanelPersonalizacion from '../componentes/PanelPersonalizacion'
 import SeccionCategoria from '../componentes/SeccionCategoria'
 import { useCarrito } from '../contexto/carritoContexto'
-import { cartaMock } from '../datos/cartaMock'
+import { useCargar } from '../hooks/useCargar'
+import { obtenerCarta } from '../servicios/carta'
 import type { Producto } from '../tipos/carta'
 import type { ItemCarrito } from '../tipos/carrito'
 import { formatearPrecio } from '../utilidades/formato'
@@ -11,8 +12,9 @@ import { formatearPrecio } from '../utilidades/formato'
 import logo from '../assets/logo_burger_pinta.jpg'
 
 export default function PaginaCarta() {
-  // Por ahora usamos datos falsos. Más adelante esto será un fetch a GET /api/carta.
-  const carta = cartaMock
+  // La carta viene de GET /api/carta. Mientras carga (o si falla) es una lista vacía.
+  const cargaCarta = useCargar(obtenerCarta)
+  const carta = cargaCarta.datos ?? []
 
   // El carrito ya no vive acá: lo tomamos del Context compartido por toda la app.
   const { cantidadTotal, subtotal, agregar } = useCarrito()
@@ -52,6 +54,13 @@ export default function PaginaCarta() {
       </header>
 
       <main className="mx-auto flex max-w-2xl flex-col gap-8 px-4 py-6 pb-28">
+        {cargaCarta.cargando && <p className="text-stone-600">Cargando la carta...</p>}
+        {cargaCarta.error && (
+          <div className="mt-8 text-center">
+            <p className="text-lg font-semibold text-tinta">No pudimos cargar la carta</p>
+            <p className="mt-1 text-stone-600">Revisá tu conexión y recargá la página.</p>
+          </div>
+        )}
         {carta.map((categoria) => (
           <SeccionCategoria key={categoria.id} categoria={categoria} alSeleccionar={setProductoSeleccionado} />
         ))}
