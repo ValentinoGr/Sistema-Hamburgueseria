@@ -1,6 +1,8 @@
 // Body para editar ConfiguracionLocal. Todos los campos son opcionales: se cambia solo lo que viene.
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsInt,
   IsNotEmpty,
@@ -11,8 +13,10 @@ import {
   MaxLength,
   Min,
   ValidateIf,
+  ValidateNested,
 } from 'class-validator';
 import { EsHora, recortar } from '../../comun/validadores.js';
+import { HorarioDto } from './horario.dto.js';
 
 export class ActualizarConfiguracionDto {
   @IsOptional()
@@ -53,4 +57,12 @@ export class ActualizarConfiguracionDto {
   @IsOptional()
   @IsBoolean({ message: 'pedidosPausados tiene que ser true o false' })
   pedidosPausados?: boolean;
+
+  // Si vienen, reemplazan a TODOS los horarios anteriores
+  @IsOptional()
+  @IsArray({ message: 'Los horarios tienen que ser una lista' })
+  @ArrayMaxSize(50, { message: 'Demasiados horarios' })
+  @ValidateNested({ each: true })
+  @Type(() => HorarioDto)
+  horarios?: HorarioDto[];
 }

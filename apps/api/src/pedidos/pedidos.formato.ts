@@ -1,5 +1,5 @@
 // Convierte un pedido de la base a las formas del contrato: personal y seguimiento.
-import type { ItemPedido, Pedido, PedidoSeguimiento } from '@hamburgueseria/shared';
+import { EstadoPedido, type ItemPedido, type Pedido, type PedidoSeguimiento } from '@hamburgueseria/shared';
 import type { Prisma } from '../generated/prisma/client.js';
 import { deFechaDb } from '../comun/fechas.js';
 
@@ -7,12 +7,18 @@ import { deFechaDb } from '../comun/fechas.js';
 // así las dos funciones de abajo reciben siempre lo mismo.
 export const INCLUDE_PEDIDO = {
   zonaEnvio: { select: { id: true, nombre: true } },
+  pagoConfirmadoPor: { select: { nombre: true } },
   items: {
     orderBy: { id: 'asc' },
     include: {
       extras: { orderBy: { id: 'asc' } },
       sinIngredientes: { orderBy: { id: 'asc' } },
     },
+  },
+  // Historial de estados, del más viejo al más nuevo, con el nombre de quien hizo cada cambio
+  cambiosEstado: {
+    orderBy: [{ creadoEn: 'asc' }, { id: 'asc' }],
+    include: { usuario: { select: { nombre: true } } },
   },
 } satisfies Prisma.PedidoInclude;
 
@@ -42,6 +48,12 @@ function aItemPedido(item: ItemConDetalle): ItemPedido {
   };
 }
 
+// Nombre de quien canceló: el usuario del cambio a CANCELADO (el último, por las dudas)
+function canceladoPor(pedido: PedidoConDetalle): string | null {
+  const cancelacion = pedido.cambiosEstado.findLast((cambio) => cambio.estadoNuevo === EstadoPedido.CANCELADO);
+  return cancelacion?.usuario?.nombre ?? null;
+}
+
 // Vista del personal: todo, con ids
 export function aPedido(pedido: PedidoConDetalle): Pedido {
   return {
@@ -53,32 +65,48 @@ export function aPedido(pedido: PedidoConDetalle): Pedido {
     clienteNombre: pedido.clienteNombre,
     clienteTelefono: pedido.clienteTelefono,
     tipoEntrega: pedido.tipoEntrega,
-    zonaEnvio: pedido.zonaEnvio,
+    zona: pedido.zonaEnvio,
     direccion: pedido.direccion,
     medioPago: pedido.medioPago,
     estadoPago: pedido.estadoPago,
     pagoConfirmadoEn: pedido.pagoConfirmadoEn?.toISOString() ?? null,
+    pagoConfirmadoPor: pedido.pagoConfirmadoPor?.nombre ?? null,
     estado: pedido.estado,
     motivoCancelacion: pedido.motivoCancelacion,
     detalleCancelacion: pedido.detalleCancelacion,
+    canceladoPor: canceladoPor(pedido),
     subtotal: pedido.subtotal,
     costoEnvio: pedido.costoEnvio,
     total: pedido.total,
     items: pedido.items.map(aItemPedido),
+    historial: pedido.cambiosEstado.map((cambio) => ({
+      estadoAnterior: cambio.estadoAnterior,
+      estadoNuevo: cambio.estadoNuevo,
+      usuarioNombre: cambio.usuario?.nombre ?? null,
+      creadoEn: cambio.creadoEn.toISOString(),
+    })),
     creadoEn: pedido.creadoEn.toISOString(),
     actualizadoEn: pedido.actualizadoEn.toISOString(),
   };
 }
 
-// Vista del cliente: sin ids internos, sin teléfono ni dirección
+// Vista del cliente: sin ids internos, sin teléfono, sin detalle de cancelación ni nombres del personal
 export function aPedidoSeguimiento(pedido: PedidoConDetalle): PedidoSeguimiento {
   return {
     numero: pedido.numero,
     fecha: deFechaDb(pedido.fecha),
     estado: pedido.estado,
+    creadoEn: pedido.creadoEn.toISOString(),
+    clienteNombre: pedido.clienteNombre,
     tipoEntrega: pedido.tipoEntrega,
+    zonaNombre: pedido.zonaEnvio?.nombre ?? null,
+    direccion: pedido.direccion,
     medioPago: pedido.medioPago,
     estadoPago: pedido.estadoPago,
+    motivoCancelacion: pedido.motivoCancelacion,
+    subtotal: pedido.subtotal,
+    costoEnvio: pedido.costoEnvio,
+    total: pedido.total,
     items: pedido.items.map((item) => ({
       nombreProducto: item.nombreProducto,
       tamanoNombre: item.tamanoNombre,
@@ -88,9 +116,10 @@ export function aPedidoSeguimiento(pedido: PedidoConDetalle): PedidoSeguimiento 
       nota: item.nota,
       precioTotal: precioTotalItem(item),
     })),
-    subtotal: pedido.subtotal,
-    costoEnvio: pedido.costoEnvio,
-    total: pedido.total,
-    creadoEn: pedido.creadoEn.toISOString(),
+    historial: pedido.cambiosEstado.map((cambio) => ({
+      estadoAnterior: cambio.estadoAnterior,
+      estadoNuevo: cambio.estadoNuevo,
+      creadoEn: cambio.creadoEn.toISOString(),
+    })),
   };
 }

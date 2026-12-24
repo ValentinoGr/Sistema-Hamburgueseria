@@ -33,7 +33,7 @@ const salaUsuario = (id: number) => `usuario:${id}`;
 // Respuesta (ack) a 'seguimiento:unirse'
 type RespuestaUnirse = { ok: true } | { ok: false; mensaje: string };
 
-@WebSocketGateway({ cors: { origin: 'http://localhost:5173' } })
+@WebSocketGateway() // el CORS lo pone AdaptadorSocketIo (comun/origenes.ts) con FRONT_URL
 export class PedidosGateway implements OnGatewayConnection {
   private readonly logger = new Logger(PedidosGateway.name);
 
@@ -123,12 +123,12 @@ export class PedidosGateway implements OnGatewayConnection {
       const payload = await this.jwt.verifyAsync<PayloadJwt>(token);
       const usuario = await this.prisma.usuario.findUnique({
         where: { id: payload.sub },
-        select: { id: true, nombre: true, rol: true, activo: true },
+        select: { id: true, nombre: true, email: true, rol: true, activo: true },
       });
       if (!usuario || !usuario.activo) {
         return null;
       }
-      return { id: usuario.id, nombre: usuario.nombre, rol: usuario.rol };
+      return { id: usuario.id, nombre: usuario.nombre, email: usuario.email, rol: usuario.rol };
     } catch {
       return null;
     }

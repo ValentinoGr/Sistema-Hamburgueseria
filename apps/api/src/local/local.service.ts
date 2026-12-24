@@ -30,17 +30,19 @@ export class LocalService{
             abre,
             cierra,
         }));
-        const enHorario = estaEnHorario(horarios, momentoEnArgentina());
+        // abierto = dentro del horario. aceptaPedidos = abierto y sin pausa (es lo que habilita pedir)
+        const abierto = estaEnHorario(horarios, momentoEnArgentina());
 
         return{
+                abierto,
+                pedidosPausados: config.pedidosPausados,
+                aceptaPedidos: abierto && !config.pedidosPausados,
                 nombreLocal: config.nombreLocal,
                 telefono: config.telefono,
-                abierto: enHorario && !config.pedidosPausados,
-                enHorario,
-                pedidosPausados: config.pedidosPausados,
-                horarios,
                 aliasTransferencia: config.aliasTransferencia,
                 cbu: config.cbu,
+                minutosAlerta: config.minutosAlerta,
+                horarios,
         };
 
     }
@@ -75,29 +77,40 @@ export class LocalService{
         return diaComercial(config?.horaCorteDia ?? '06:00');
     }
 
-    // Cambia solo los campos que vinieron en el body
+    // Cambia solo los campos que vinieron en el body.
+    // Si vienen "horarios", reemplazan a TODOS los anteriores (todo en una transacción).
     async actualizarConfiguracion(datos: ActualizarConfiguracionDto): Promise<ConfiguracionLocal> {
-        await this.prisma.configuracionLocal.update({ where: { id: 1 }, data: datos });
+        const { horarios, ...campos } = datos;
+        if (horarios) {
+            validarHorarios(horarios);
+        }
+
+        await this.prisma.$transaction(async (tx) => {
+            await tx.configuracionLocal.update({ where: { id: 1 }, data: campos });
+            if (horarios) {
+                await tx.horarioAtencion.deleteMany({ where: { configuracionId: 1 } });
+                await tx.horarioAtencion.createMany({
+                    data: horarios.map(({ diaSemana, abre, cierra }) => ({ diaSemana, abre, cierra, configuracionId: 1 })),
+                });
+            }
+        });
         return this.obtenerConfiguracion();
     }
 
-    // Reemplaza todos los horarios: borra los viejos y crea los nuevos en una transacción
-    async reemplazarHorarios(horarios: HorarioDto[]): Promise<ConfiguracionLocal> {
-        const errores = horarios.flatMap((horario, indice) =>
-            horario.abre === horario.cierra
-                ? [{ campo: `horarios.${indice}.cierra`, mensaje: 'La hora de cierre no puede ser igual a la de apertura' }]
-                : [],
-        );
-        if (errores.length > 0) {
-            throw new BadRequestException({ statusCode: 400, message: 'Datos inválidos', errors: errores });
-        }
+    // PUT /api/local/horarios: lo mismo, solo con los horarios
+    reemplazarHorarios(horarios: HorarioDto[]): Promise<ConfiguracionLocal> {
+        return this.actualizarConfiguracion({ horarios });
+    }
+}
 
-        await this.prisma.$transaction([
-            this.prisma.horarioAtencion.deleteMany({ where: { configuracionId: 1 } }),
-            this.prisma.horarioAtencion.createMany({
-                data: horarios.map((horario) => ({ ...horario, configuracionId: 1 })),
-            }),
-        ]);
-        return this.obtenerConfiguracion();
+// Un turno no puede abrir y cerrar a la misma hora (si cierra antes de abrir, cruza la medianoche y está bien)
+function validarHorarios(horarios: HorarioDto[]): void {
+    const errores = horarios.flatMap((horario, indice) =>
+        horario.abre === horario.cierra
+            ? [{ campo: `horarios.${indice}.cierra`, mensaje: 'La hora de cierre no puede ser igual a la de apertura' }]
+            : [],
+    );
+    if (errores.length > 0) {
+        throw new BadRequestException({ statusCode: 400, message: 'Datos inválidos', errors: errores });
     }
 }

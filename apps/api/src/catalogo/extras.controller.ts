@@ -1,13 +1,16 @@
-// ABM de extras (/api/extras), y los catálogos auxiliares: tamaños (/api/tamanos) e ingredientes (/api/ingredientes).
+// Opciones de personalización: extras (/api/extras), tamaños (/api/tamanos) e ingredientes (/api/ingredientes).
+// Los tres tienen GET (todos, también los dados de baja), POST y PATCH. No se borran: la baja es { activo: false }.
 import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post } from '@nestjs/common';
 import { Rol } from '@hamburgueseria/shared';
 import { Roles } from '../auth/decoradores/roles.decorator.js';
 import { CatalogoService } from './catalogo.service.js';
 import {
   ActualizarExtraDto,
+  ActualizarIngredienteDto,
   ActualizarTamanoDto,
   CrearExtraDto,
   CrearIngredienteDto,
+  CrearTamanoDto,
 } from './dto/extra.dto.js';
 
 @Roles(Rol.ADMIN)
@@ -25,7 +28,7 @@ export class ExtrasController {
     return this.catalogo.crearExtra(datos);
   }
 
-  // Editar nombre/precio o pausarlo (disponible: false)
+  // Editar nombre/precio, pausarlo por hoy (disponible: false) o darlo de baja (activo: false)
   @Patch(':id')
   actualizar(@Param('id', ParseIntPipe) id: number, @Body() datos: ActualizarExtraDto) {
     return this.catalogo.actualizarExtra(id, datos);
@@ -40,6 +43,11 @@ export class TamanosController {
   @Get()
   listar() {
     return this.catalogo.listarTamanos();
+  }
+
+  @Post()
+  crear(@Body() datos: CrearTamanoDto) {
+    return this.catalogo.crearTamano(datos);
   }
 
   @Patch(':id')
@@ -61,5 +69,10 @@ export class IngredientesController {
   @Post()
   crear(@Body() datos: CrearIngredienteDto) {
     return this.catalogo.crearIngrediente(datos);
+  }
+
+  @Patch(':id')
+  actualizar(@Param('id', ParseIntPipe) id: number, @Body() datos: ActualizarIngredienteDto) {
+    return this.catalogo.actualizarIngrediente(id, datos);
   }
 }

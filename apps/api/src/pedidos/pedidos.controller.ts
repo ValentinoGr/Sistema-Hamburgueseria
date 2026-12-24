@@ -21,6 +21,14 @@ export class PedidosController {
     return this.pedidosService.crear(datos);
   }
 
+  // La caja carga a mano un pedido que llegó por teléfono o en el mostrador.
+  // Mismo body que la web; queda con origen CAJA y se puede aunque el local esté cerrado o pausado.
+  @Roles(Rol.ADMIN, Rol.CAJA)
+  @Post('caja')
+  crearDesdeCaja(@Body() datos: CrearPedidoDto, @UsuarioActual() usuario: UsuarioSesion) {
+    return this.pedidosService.crear(datos, usuario);
+  }
+
   // El cliente sigue su pedido con el token (nunca con id ni número)
   @Publico()
   @Get('seguimiento/:token')
@@ -28,10 +36,16 @@ export class PedidosController {
     return this.pedidosService.obtenerSeguimiento(token);
   }
 
-  // Personal: pedidos de un día (hoy por defecto), opcionalmente filtrados por estado
+  // Personal: pedidos por rango de días (hoy por defecto), opcionalmente filtrados por estado
   @Get()
   listar(@Query() filtro: FiltrarPedidosDto) {
     return this.pedidosService.listar(filtro);
+  }
+
+  // Cocina: todos los pedidos en curso, de cualquier día. Va antes de ':id' para que "en-curso" no se lea como id.
+  @Get('en-curso')
+  listarEnCurso() {
+    return this.pedidosService.listarEnCurso();
   }
 
   @Get(':id')

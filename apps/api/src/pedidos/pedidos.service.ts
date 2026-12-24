@@ -23,6 +23,7 @@ import { PedidosGateway } from '../tiempo-real/pedidos.gateway.js';
 import type { ErrorDeCampo } from '../comun/validacion.js';
 import { aFechaDb, deFechaDb } from '../comun/fechas.js';
 import { esErrorDeUnico } from '../comun/prisma-errores.js';
+import { enPeriodo, ESTADOS_FINALES } from '../comun/ventas.js';
 import type { CrearPedidoDto } from './dto/crear-pedido.dto.js';
 import type { CambiarEstadoDto } from './dto/cambiar-estado.dto.js';
 import type { CambiarPagoDto } from './dto/cambiar-pago.dto.js';
@@ -35,9 +36,10 @@ const INTENTOS_NUMERO = 5;
 
 // Lo que se trae de cada producto para validar y calcular el precio
 const INCLUDE_PRODUCTO = {
-  tamanos: { include: { tamano: true }, orderBy: { tamano: { orden: 'asc' } } },
-  extras: { include: { extra: true } },
-  ingredientes: { include: { ingrediente: true } },
+  // Solo las opciones que no están dadas de baja (activo); los extras además se chequean por stock
+  tamanos: { where: { tamano: { activo: true } }, include: { tamano: true }, orderBy: { tamano: { orden: 'asc' } } },
+  extras: { where: { extra: { activo: true } }, include: { extra: true } },
+  ingredientes: { where: { ingrediente: { activo: true } }, include: { ingrediente: true } },
 } satisfies Prisma.ProductoInclude;
 
 type ProductoParaPedido = Prisma.ProductoGetPayload<{ include: typeof INCLUDE_PRODUCTO }>;
@@ -50,17 +52,23 @@ export class PedidosService {
     private readonly gateway: PedidosGateway,
   ) {}
 
-  // ---------- POST /api/pedidos ----------
+  // ---------- POST /api/pedidos (web) y POST /api/pedidos/caja (personal) ----------
 
-  async crear(datos: CrearPedidoDto): Promise<PedidoCreado> {
-    // 1. ¿El local está abierto?
-    const estadoLocal = await this.localService.obtenerEstado();
-    if (!estadoLocal.abierto) {
-      throw new ConflictException(
-        estadoLocal.pedidosPausados
-          ? 'Los pedidos están pausados en este momento'
-          : 'El local está cerrado. Revisá los horarios de atención',
-      );
+  // cargadoPor: el usuario de caja/admin que lo carga a mano. Si no viene, es un pedido web del cliente.
+  async crear(datos: CrearPedidoDto, cargadoPor?: UsuarioSesion): Promise<PedidoCreado> {
+    const esDeCaja = cargadoPor !== undefined;
+
+    // 1. ¿El local acepta pedidos? Solo para la web: la caja carga pedidos que ya llegaron
+    //    (teléfono o mostrador), así que puede aunque esté cerrado o pausado.
+    if (!esDeCaja) {
+      const estadoLocal = await this.localService.obtenerEstado();
+      if (!estadoLocal.aceptaPedidos) {
+        throw new ConflictException(
+          estadoLocal.pedidosPausados
+            ? 'Los pedidos están pausados en este momento'
+            : 'El local está cerrado. Revisá los horarios de atención',
+        );
+      }
     }
 
     // 2. Traer los productos pedidos con lo que pueden personalizar
@@ -110,7 +118,7 @@ export class PedidosService {
       (numero) => ({
         fecha: aFechaDb(fecha),
         numero,
-        origen: OrigenPedido.WEB,
+        origen: esDeCaja ? OrigenPedido.CAJA : OrigenPedido.WEB,
         clienteNombre: datos.clienteNombre,
         clienteTelefono: datos.clienteTelefono,
         tipoEntrega: datos.tipoEntrega,
@@ -120,8 +128,10 @@ export class PedidosService {
         subtotal,
         costoEnvio,
         total,
-        // Primer registro del historial: nace en NUEVO
-        cambiosEstado: { create: { estadoAnterior: null, estadoNuevo: EstadoPedido.NUEVO } },
+        // Primer registro del historial: nace en NUEVO (con el usuario de caja si lo cargó el personal)
+        cambiosEstado: {
+          create: { estadoAnterior: null, estadoNuevo: EstadoPedido.NUEVO, usuarioId: cargadoPor?.id ?? null },
+        },
       }),
       items.map((item) => item.datos),
     );
@@ -189,13 +199,35 @@ export class PedidosService {
 
   // ---------- GET /api/pedidos (personal) ----------
 
+  // Por rango de días comerciales (desde/hasta). Si no vienen, un solo día: fecha, o hoy.
   async listar(filtro: FiltrarPedidosDto): Promise<Pedido[]> {
-    const fecha = filtro.fecha ?? (await this.localService.hoy());
+    const hoy = filtro.fecha ?? (await this.localService.hoy());
+    const desde = filtro.desde ?? filtro.hasta ?? hoy;
+    const hasta = filtro.hasta ?? filtro.desde ?? hoy;
+    if (desde > hasta) {
+      throw new BadRequestException({
+        statusCode: 400,
+        message: 'Datos inválidos',
+        errors: [{ campo: 'desde', mensaje: 'desde no puede ser posterior a hasta' }],
+      });
+    }
+
     const pedidos = await this.prisma.pedido.findMany({
       where: {
-        fecha: aFechaDb(fecha),
+        ...enPeriodo(desde, hasta),
         ...(filtro.estado && filtro.estado.length > 0 ? { estado: { in: filtro.estado } } : {}),
       },
+      orderBy: { creadoEn: 'asc' },
+      include: INCLUDE_PEDIDO,
+    });
+    return pedidos.map(aPedido);
+  }
+
+  // Pantalla de cocina: todos los que están en curso, sin importar el día
+  // (un pedido de anoche que sigue abierto no tiene que desaparecer al cambiar el día comercial).
+  async listarEnCurso(): Promise<Pedido[]> {
+    const pedidos = await this.prisma.pedido.findMany({
+      where: { estado: { notIn: ESTADOS_FINALES } },
       orderBy: { creadoEn: 'asc' },
       include: INCLUDE_PEDIDO,
     });

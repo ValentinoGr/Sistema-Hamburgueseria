@@ -1,4 +1,4 @@
-// Consultas y cambios del catálogo. Nunca borra productos: baja lógica con activo = false.
+// Consultas y cambios del catálogo. Nunca borra nada: baja lógica con activo / activa = false.
 // Los cambios impactan al instante en GET /api/carta (la carta se arma en cada request).
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type {
@@ -15,9 +15,11 @@ import type { ErrorDeCampo } from '../comun/validacion.js';
 import type { ActualizarCategoriaDto, CrearCategoriaDto } from './dto/categoria.dto.js';
 import type {
   ActualizarExtraDto,
+  ActualizarIngredienteDto,
   ActualizarTamanoDto,
   CrearExtraDto,
   CrearIngredienteDto,
+  CrearTamanoDto,
 } from './dto/extra.dto.js';
 import type { ActualizarProductoDto, CrearProductoDto } from './dto/producto.dto.js';
 
@@ -59,21 +61,50 @@ export class CatalogoService {
     return this.prisma.categoria.findMany({ orderBy: [{ orden: 'asc' }, { id: 'asc' }] });
   }
 
+  // Se crea al final de la carta. Si viene "orden", después se la mueve a esa posición.
   async crearCategoria(datos: CrearCategoriaDto): Promise<CategoriaAdmin> {
+    const { _max } = await this.prisma.categoria.aggregate({ _max: { orden: true } });
+    let categoria: CategoriaAdmin;
     try {
-      return await this.prisma.categoria.create({ data: datos });
+      categoria = await this.prisma.categoria.create({
+        data: { nombre: datos.nombre, orden: (_max.orden ?? 0) + 1 },
+      });
     } catch (error) {
       throw traducirUnico(error, 'Ya existe una categoría con ese nombre');
     }
+    if (datos.orden !== undefined) {
+      await this.moverCategoria(categoria.id, datos.orden);
+      return this.prisma.categoria.findUniqueOrThrow({ where: { id: categoria.id } });
+    }
+    return categoria;
   }
 
   async actualizarCategoria(id: number, datos: ActualizarCategoriaDto): Promise<CategoriaAdmin> {
     await this.existeOFallar('categoria', id);
+    const { orden, ...campos } = datos;
     try {
-      return await this.prisma.categoria.update({ where: { id }, data: datos });
+      await this.prisma.categoria.update({ where: { id }, data: campos });
     } catch (error) {
       throw traducirUnico(error, 'Ya existe una categoría con ese nombre');
     }
+    if (orden !== undefined) {
+      await this.moverCategoria(id, orden);
+    }
+    return this.prisma.categoria.findUniqueOrThrow({ where: { id } });
+  }
+
+  // Pone la categoría en la posición pedida (1 = primera) y renumera todas del 1 al n,
+  // así nunca quedan dos con el mismo orden ni huecos.
+  private async moverCategoria(id: number, posicion: number): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const todas = await tx.categoria.findMany({ orderBy: [{ orden: 'asc' }, { id: 'asc' }], select: { id: true } });
+      const resto = todas.filter((categoria) => categoria.id !== id);
+      const indice = Math.min(Math.max(posicion, 1), todas.length) - 1;
+      resto.splice(indice, 0, { id });
+      for (const [i, categoria] of resto.entries()) {
+        await tx.categoria.update({ where: { id: categoria.id }, data: { orden: i + 1 } });
+      }
+    });
   }
 
   // ---------- Productos ----------
@@ -158,6 +189,12 @@ export class CatalogoService {
     return this.prisma.tamano.findMany({ orderBy: { orden: 'asc' } });
   }
 
+  // Se crea al final (el más grande): los tamaños se muestran por "orden"
+  async crearTamano(datos: CrearTamanoDto): Promise<TamanoAdmin> {
+    const { _max } = await this.prisma.tamano.aggregate({ _max: { orden: true } });
+    return this.prisma.tamano.create({ data: { ...datos, orden: (_max.orden ?? 0) + 1 } });
+  }
+
   async actualizarTamano(id: number, datos: ActualizarTamanoDto): Promise<TamanoAdmin> {
     await this.existeOFallar('tamano', id);
     return this.prisma.tamano.update({ where: { id }, data: datos });
@@ -177,18 +214,34 @@ export class CatalogoService {
     }
   }
 
+  async actualizarIngrediente(id: number, datos: ActualizarIngredienteDto): Promise<IngredienteAdmin> {
+    await this.existeOFallar('ingrediente', id);
+    try {
+      return await this.prisma.ingrediente.update({ where: { id }, data: datos });
+    } catch (error) {
+      throw traducirUnico(error, 'Ya existe un ingrediente con ese nombre');
+    }
+  }
+
   // ---------- Ayudas ----------
 
   private async existeOFallar(
-    tabla: 'categoria' | 'producto' | 'extra' | 'tamano',
+    tabla: 'categoria' | 'producto' | 'extra' | 'tamano' | 'ingrediente',
     id: number,
   ): Promise<void> {
-    const nombres = { categoria: 'Categoría', producto: 'Producto', extra: 'Extra', tamano: 'Tamaño' };
+    const nombres = {
+      categoria: 'Categoría',
+      producto: 'Producto',
+      extra: 'Extra',
+      tamano: 'Tamaño',
+      ingrediente: 'Ingrediente',
+    };
     const consultas = {
       categoria: () => this.prisma.categoria.count({ where: { id } }),
       producto: () => this.prisma.producto.count({ where: { id } }),
       extra: () => this.prisma.extra.count({ where: { id } }),
       tamano: () => this.prisma.tamano.count({ where: { id } }),
+      ingrediente: () => this.prisma.ingrediente.count({ where: { id } }),
     };
     if ((await consultas[tabla]()) === 0) {
       throw new NotFoundException(`${nombres[tabla]} no encontrado`);

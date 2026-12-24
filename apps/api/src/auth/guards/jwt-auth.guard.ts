@@ -55,14 +55,14 @@ export class JwtAuthGuard implements CanActivate {
     //    El rol también sale de la base, no del token: si se lo cambian, aplica en la próxima request.
     const usuario = await this.prisma.usuario.findUnique({
       where: { id: payload.sub },
-      select: { id: true, nombre: true, rol: true, activo: true },
+      select: { id: true, nombre: true, email: true, rol: true, activo: true },
     });
     if (!usuario || !usuario.activo) {
       throw new UnauthorizedException('Usuario inexistente o desactivado');
     }
 
     // 5. Dejar el usuario en la request para @UsuarioActual() y RolesGuard
-    request.usuario = { id: usuario.id, nombre: usuario.nombre, rol: usuario.rol };
+    request.usuario = { id: usuario.id, nombre: usuario.nombre, email: usuario.email, rol: usuario.rol };
     return true;
   }
 }

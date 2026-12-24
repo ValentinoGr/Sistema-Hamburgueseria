@@ -12,7 +12,7 @@ export class CrearCategoriaDto {
 
   @IsOptional()
   @IsInt({ message: 'El orden tiene que ser un número entero' })
-  @Min(0, { message: 'El orden no puede ser negativo' })
+  @Min(1, { message: 'El orden empieza en 1' })
   orden?: number;
 }
 
@@ -26,7 +26,7 @@ export class ActualizarCategoriaDto {
 
   @IsOptional()
   @IsInt({ message: 'El orden tiene que ser un número entero' })
-  @Min(0, { message: 'El orden no puede ser negativo' })
+  @Min(1, { message: 'El orden empieza en 1' })
   orden?: number;
 
   // false = la categoría (y sus productos) desaparecen de la carta

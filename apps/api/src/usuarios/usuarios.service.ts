@@ -1,5 +1,5 @@
 // Reglas: nunca borrar, no desactivar ni bajar de rol al último ADMIN activo ni a uno mismo.
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import bcrypt from 'bcryptjs';
 import { Rol, type UsuarioAdmin, type UsuarioSesion } from '@hamburgueseria/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -7,7 +7,7 @@ import { PedidosGateway } from '../tiempo-real/pedidos.gateway.js';
 import { esErrorDeUnico } from '../comun/prisma-errores.js';
 import type { CrearUsuarioDto } from './dto/crear-usuario.dto.js';
 import type { ActualizarUsuarioDto } from './dto/actualizar-usuario.dto.js';
-import type { CambiarPasswordDto, ResetearPasswordDto } from './dto/cambiar-password.dto.js';
+import type { ResetearPasswordDto } from './dto/cambiar-password.dto.js';
 
 // Mismo costo que el seed
 const COSTO_BCRYPT = 10;
@@ -95,23 +95,8 @@ export class UsuariosService {
   // ADMIN pone una contraseña nueva (sin recuperación por email: se la pasa en persona)
   async resetearPassword(id: number, datos: ResetearPasswordDto): Promise<void> {
     await this.buscarOFallar(id);
-    const passwordHash = await bcrypt.hash(datos.passwordNueva, COSTO_BCRYPT);
+    const passwordHash = await bcrypt.hash(datos.password, COSTO_BCRYPT);
     await this.prisma.usuario.update({ where: { id }, data: { passwordHash } });
-  }
-
-  // Cada uno cambia la suya, confirmando la actual
-  async cambiarPasswordPropia(yo: UsuarioSesion, datos: CambiarPasswordDto): Promise<void> {
-    const usuario = await this.prisma.usuario.findUniqueOrThrow({ where: { id: yo.id } });
-    const correcta = await bcrypt.compare(datos.passwordActual, usuario.passwordHash);
-    if (!correcta) {
-      throw new BadRequestException({
-        statusCode: 400,
-        message: 'Datos inválidos',
-        errors: [{ campo: 'passwordActual', mensaje: 'La contraseña actual no es correcta' }],
-      });
-    }
-    const passwordHash = await bcrypt.hash(datos.passwordNueva, COSTO_BCRYPT);
-    await this.prisma.usuario.update({ where: { id: yo.id }, data: { passwordHash } });
   }
 
   private async buscarOFallar(id: number): Promise<UsuarioDb> {

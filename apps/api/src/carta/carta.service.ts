@@ -25,15 +25,17 @@ export class CartaService {
             disponible: true,
             esPersonalizable: true,
             tamanos: {
+              where: { tamano: { activo: true } },
               orderBy: { tamano: { orden: 'asc' } },
               select: { tamano: { select: { id: true, nombre: true, precioAdicional: true } } },
             },
             extras: {
-              where: { extra: { disponible: true } },
+              where: { extra: { disponible: true, activo: true } },
               orderBy: { extraId: 'asc' },
               select: { extra: { select: { id: true, nombre: true, precio: true } } },
             },
             ingredientes: {
+              where: { ingrediente: { activo: true } },
               orderBy: { ingredienteId: 'asc' },
               select: { ingrediente: { select: { id: true, nombre: true } } },
             },
