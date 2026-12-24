@@ -108,6 +108,7 @@ model Tamano {
   nombre          String
   precioAdicional Int              @default(0)
   orden           Int              @default(0)
+  activo          Boolean          @default(true) // baja lógica: no se ofrece, pero no se borra
   productos       ProductoTamano[]
 }
 
@@ -115,13 +116,15 @@ model Extra {
   id         Int             @id @default(autoincrement())
   nombre     String
   precio     Int
-  disponible Boolean         @default(true)
+  disponible Boolean         @default(true) // stock del día
+  activo     Boolean         @default(true) // baja lógica: no se ofrece, pero no se borra
   productos  ProductoExtra[]
 }
 
 model Ingrediente {
   id        Int                   @id @default(autoincrement())
   nombre    String                @unique
+  activo    Boolean               @default(true) // baja lógica: no se ofrece, pero no se borra
   productos ProductoIngrediente[]
 }
 

@@ -51,19 +51,37 @@ export interface ItemSeguimiento {
   precioTotal: number; // (precioUnitario + extras) x cantidad
 }
 
-// GET /api/pedidos/seguimiento/:token y evento 'pedido:estado' de la sala del cliente
+// Un cambio de estado del historial (sale de PedidoCambioEstado). El primero tiene estadoAnterior null.
+export interface CambioEstadoSeguimiento {
+  estadoAnterior: EstadoPedido | null;
+  estadoNuevo: EstadoPedido;
+  creadoEn: string; // ISO 8601
+}
+
+// Para el personal: además, quién hizo el cambio (null si fue el cliente desde la web)
+export interface CambioEstado extends CambioEstadoSeguimiento {
+  usuarioNombre: string | null;
+}
+
+// GET /api/pedidos/seguimiento/:token y evento 'pedido:estado' de la sala del cliente.
+// Sin ids internos ni teléfono; detalleCancelacion es interno y no se expone.
 export interface PedidoSeguimiento {
   numero: number;
   fecha: string;
   estado: EstadoPedido;
+  creadoEn: string; // ISO 8601
+  clienteNombre: string;
   tipoEntrega: TipoEntrega;
+  zonaNombre: string | null;
+  direccion: string | null;
   medioPago: MedioPago;
   estadoPago: EstadoPago;
-  items: ItemSeguimiento[];
+  motivoCancelacion: MotivoCancelacion | null;
   subtotal: number;
   costoEnvio: number;
   total: number;
-  creadoEn: string; // ISO 8601
+  items: ItemSeguimiento[];
+  historial: CambioEstadoSeguimiento[];
 }
 
 // ---------- Vista del personal (cocina, caja, admin) ----------
@@ -96,18 +114,21 @@ export interface Pedido {
   clienteNombre: string;
   clienteTelefono: string;
   tipoEntrega: TipoEntrega;
-  zonaEnvio: { id: number; nombre: string } | null;
-  direccion: string | null;
+  zona: { id: number; nombre: string } | null; // null en RETIRO
+  direccion: string | null; // null en RETIRO
   medioPago: MedioPago;
   estadoPago: EstadoPago;
-  pagoConfirmadoEn: string | null;
+  pagoConfirmadoEn: string | null; // cuándo se confirmó o rechazó el pago
+  pagoConfirmadoPor: string | null; // nombre de quien lo confirmó o rechazó
   estado: EstadoPedido;
   motivoCancelacion: MotivoCancelacion | null;
   detalleCancelacion: string | null;
+  canceladoPor: string | null; // nombre de quien canceló
   subtotal: number;
   costoEnvio: number;
   total: number;
   items: ItemPedido[];
+  historial: CambioEstado[]; // del más viejo al más nuevo
   creadoEn: string;
   actualizadoEn: string;
 }
