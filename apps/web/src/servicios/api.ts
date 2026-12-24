@@ -1,7 +1,11 @@
 import { io, type Socket } from 'socket.io-client'
 
-// Todo lo que habla con la API pasa por acá. Las URLs son relativas (/api/...): en desarrollo el proxy de Vite
-// las reenvía a la API en el puerto 3000 (ver vite.config.ts), y en producción van al mismo dominio o a un proxy.
+// Todo lo que habla con la API pasa por acá.
+//  - En desarrollo VITE_API_URL no existe: las URLs quedan relativas (/api/...) y el proxy de Vite las reenvía
+//    a la API en el puerto 3000 (ver vite.config.ts).
+//  - En producción VITE_API_URL es la dirección de la API (por ejemplo https://hamburgueseria-api.onrender.com).
+//    Se configura en el panel de Vercel y queda fija al compilar.
+const URL_API = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '')
 
 const CLAVE_TOKEN = 'burgerpinta:token'
 
@@ -64,7 +68,7 @@ export async function pedirApi<T>(metodo: Metodo, ruta: string, cuerpo?: unknown
 
   let respuesta: Response
   try {
-    respuesta = await fetch(`/api${ruta}`, {
+    respuesta = await fetch(`${URL_API}/api${ruta}`, {
       method: metodo,
       headers,
       body: cuerpo !== undefined ? JSON.stringify(cuerpo) : undefined,
@@ -97,8 +101,9 @@ export function consulta(parametros: Record<string, string | undefined>): string
 
 // ---- WebSockets ----
 
-// Conecta con Socket.io en el mismo origen (el proxy de Vite reenvía /socket.io a la API).
+// Conecta con Socket.io: en desarrollo al mismo origen (el proxy de Vite reenvía /socket.io), en producción a URL_API.
 // El personal manda el token; el cliente del seguimiento se conecta sin token.
 export function conectarSocket(conToken: boolean): Socket {
-  return io({ auth: conToken ? { token: leerToken() } : {} })
+  const opciones = { auth: conToken ? { token: leerToken() } : {} }
+  return URL_API ? io(URL_API, opciones) : io(opciones)
 }
