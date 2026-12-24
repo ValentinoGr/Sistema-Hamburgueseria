@@ -3,7 +3,6 @@ import TarjetaCifra from '../componentes/TarjetaCifra'
 import TablaInforme from '../componentes/TablaInforme'
 import { useInforme } from '../hooks/useInforme'
 import { obtenerDashboardDia } from '../servicios/informes'
-import { restablecerAlmacen } from '../servicios/almacen'
 import { NOMBRES_ENTREGA, NOMBRES_MEDIO_PAGO } from '../utilidades/etiquetas'
 import { formatearFecha } from '../utilidades/fechas'
 import { formatearPrecio } from '../utilidades/formato'
@@ -14,13 +13,6 @@ export default function PaginaDashboardAdmin() {
   // Se actualiza solo cada 15 segundos
   const { datos, cargando, error } = useInforme(obtenerDashboardDia, 15000)
 
-  // TEMPORAL: borra los datos de prueba (pedidos, catálogo, local y usuarios) y recarga la página
-  function restablecer() {
-    if (window.confirm('¿Volver a los datos de ejemplo? Se pierden los cambios y pedidos de prueba.')) {
-      restablecerAlmacen()
-      window.location.reload()
-    }
-  }
 
   return (
     <main className="mx-auto flex max-w-4xl flex-col gap-6 px-4 py-6">
@@ -79,12 +71,6 @@ export default function PaginaDashboardAdmin() {
         </>
       )}
 
-      <p className="border-t border-stone-200 pt-4 text-sm text-stone-600">
-        Datos de prueba: los pedidos, la carta y los usuarios son de ejemplo y están guardados en este navegador.{' '}
-        <button type="button" onClick={restablecer} className="font-semibold text-marca underline">
-          Volver a los datos de ejemplo
-        </button>
-      </p>
     </main>
   )
 }

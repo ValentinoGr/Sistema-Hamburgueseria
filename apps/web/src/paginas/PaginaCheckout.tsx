@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 import CampoTexto from '../componentes/CampoTexto'
 import OpcionRadio from '../componentes/OpcionRadio'
 import { useCarrito } from '../contexto/carritoContexto'
@@ -48,7 +48,6 @@ function validar(valores: ValoresFormulario): Errores {
 
 export default function PaginaCheckout() {
   const { items, subtotal, vaciar } = useCarrito()
-  const navegar = useNavigate()
 
   const zonas = useCargar(obtenerZonasEnvio)
   const local = useCargar(obtenerEstadoLocal)
@@ -58,11 +57,16 @@ export default function PaginaCheckout() {
   const [intentoEnvio, setIntentoEnvio] = useState(false)
   const [enviando, setEnviando] = useState(false)
   const [errorEnvio, setErrorEnvio] = useState<string | null>(null)
+  // Token del pedido recién creado: si existe, vamos al seguimiento (aunque el carrito ya esté vacío)
+  const [tokenCreado, setTokenCreado] = useState<string | null>(null)
 
   // Actualiza un solo campo y deja el resto igual. Ejemplo: cambiar('nombre', 'Ana')
   function cambiar<Campo extends keyof ValoresFormulario>(campo: Campo, valor: ValoresFormulario[Campo]) {
     setValores((actuales) => ({ ...actuales, [campo]: valor }))
   }
+
+  // Pedido confirmado: va antes que el chequeo del carrito vacío, porque al confirmarlo el carrito se vacía
+  if (tokenCreado) return <Navigate to={`/seguimiento/${tokenCreado}`} replace />
 
   // Sin nada en el carrito no hay nada que confirmar: volvemos al carrito.
   if (items.length === 0) return <Navigate to="/carrito" replace />
@@ -104,8 +108,8 @@ export default function PaginaCheckout() {
     setErrorEnvio(null)
     try {
       const creado = await crearPedido(pedido)
-      // Primero navegamos y después vaciamos: si fuera al revés, el carrito vacío nos mandaría de vuelta a /carrito.
-      navegar(`/seguimiento/${creado.tokenSeguimiento}`)
+      // Se guarda el token y se vacía el carrito: en el próximo render, el <Navigate> de arriba lleva al seguimiento
+      setTokenCreado(creado.tokenSeguimiento)
       vaciar()
     } catch (error) {
       // El mensaje explica la causa cuando se conoce (por ejemplo, un producto que se quedó sin stock)

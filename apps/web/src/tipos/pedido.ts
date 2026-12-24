@@ -86,6 +86,7 @@ export interface ItemSeguimiento {
 export interface CambioEstado {
   estado: EstadoPedido
   en: string // ISO 8601
+  usuarioNombre?: string | null // quién hizo el cambio (solo en la vista del personal; null si fue el cliente)
 }
 
 export interface PedidoSeguimiento {
@@ -143,12 +144,13 @@ export interface PedidoPersonal {
   medioPago: MedioPago
   estadoPago: EstadoPago
   pagoConfirmadoEn: string | null
+  pagoConfirmadoPor: string | null // nombre de quien confirmó o rechazó el pago
   motivoCancelacion: MotivoCancelacion | null
   detalleCancelacion: string | null
-  canceladoPor: string | null // TEMPORAL: nombre de quien canceló (el back real lo guarda como usuario del cambio de estado)
+  canceladoPor: string | null // nombre de quien canceló (sale del historial de cambios de estado)
   subtotal: number
   costoEnvio: number
   total: number
   items: ItemPersonal[]
-  historial: CambioEstado[] // TEMPORAL: cada transición de estado. En el back real es PedidoCambioEstado.
+  historial: CambioEstado[] // cada transición de estado, del más viejo al más nuevo (PedidoCambioEstado)
 }

@@ -1,14 +1,11 @@
 import type { EstadoPedido, MotivoCancelacion, PedidoPersonal } from '../tipos/pedido'
-import { estaEnCurso } from '../utilidades/etiquetas'
-import { siguienteEstado } from '../utilidades/estados'
-import { esperar } from '../utilidades/tiempo'
-import { leerPedidos, modificarPedido } from './pedidosSimulados'
+import { conectarSocket, consulta, pedirApi } from './api'
 
-// TEMPORAL: simulan la API de pedidos para el personal (cocina, caja y admin). Todos requieren el token de la sesión.
-// Con el back real:
+// Pedidos para el personal (cocina, caja y admin). Todos usan el token de la sesión.
 //   GET   /api/pedidos?desde=&hasta=&estado=   -> la lista, por día comercial y estado (por defecto, los de hoy)
-//   PATCH /api/pedidos/:id/estado              -> { estado } avanza al estado siguiente, o { estado: 'CANCELADO', motivo, detalle }
-//   PATCH /api/pedidos/:id/pago                -> confirma el pago
+//   GET   /api/pedidos/en-curso                -> los que no están entregados ni cancelados, de cualquier día
+//   PATCH /api/pedidos/:id/estado              -> { estado } o { estado: 'CANCELADO', motivoCancelacion, detalleCancelacion }
+//   PATCH /api/pedidos/:id/pago                -> { estadoPago: 'CONFIRMADO' | 'RECHAZADO' }
 // Cada cambio llega a todas las pantallas por WebSocket (pedido:nuevo, pedido:estado, pedido:pago).
 
 export interface FiltrosPedidos {
@@ -17,67 +14,64 @@ export interface FiltrosPedidos {
   estado: EstadoPedido | 'TODOS'
 }
 
-// Los más nuevos primero
+// El historial del back trae el estado anterior, el nuevo y quién hizo el cambio.
+// Las pantallas usan { estado, en }: se adapta acá.
+interface CambioEstadoApi {
+  estadoAnterior: EstadoPedido | null
+  estadoNuevo: EstadoPedido
+  usuarioNombre: string | null
+  creadoEn: string
+}
+
+type PedidoApi = Omit<PedidoPersonal, 'historial'> & { historial: CambioEstadoApi[] }
+
+export function aPedidoPersonal(pedido: PedidoApi): PedidoPersonal {
+  return {
+    ...pedido,
+    historial: pedido.historial.map((cambio) => ({
+      estado: cambio.estadoNuevo,
+      en: cambio.creadoEn,
+      usuarioNombre: cambio.usuarioNombre,
+    })),
+  }
+}
+
+// Los más nuevos primero (el back los manda por orden de llegada)
 function masNuevosPrimero(a: PedidoPersonal, b: PedidoPersonal): number {
   return Date.parse(b.creadoEn) - Date.parse(a.creadoEn)
 }
 
 // Los que están en la cocina o en camino, sin importar de qué día sean (para la pantalla de cocina)
 export async function obtenerPedidosActivos(): Promise<PedidoPersonal[]> {
-  await esperar(300)
-  return leerPedidos().filter((pedido) => estaEnCurso(pedido.estado))
+  const pedidos = await pedirApi<PedidoApi[]>('GET', '/pedidos/en-curso')
+  return pedidos.map(aPedidoPersonal)
 }
 
 export async function listarPedidos({ desde, hasta, estado }: FiltrosPedidos): Promise<PedidoPersonal[]> {
-  await esperar(300)
-  return leerPedidos()
-    .filter((pedido) => pedido.fecha >= desde && pedido.fecha <= hasta)
-    .filter((pedido) => estado === 'TODOS' || pedido.estado === estado)
-    .sort(masNuevosPrimero)
+  const parametros = consulta({ desde, hasta, estado: estado === 'TODOS' ? undefined : estado })
+  const pedidos = await pedirApi<PedidoApi[]>('GET', `/pedidos${parametros}`)
+  return pedidos.map(aPedidoPersonal).sort(masNuevosPrimero)
 }
 
-// El back real también valida que no se salteen estados.
+// El back valida que no se salteen estados (responde 409 si el cambio no está permitido).
 export async function cambiarEstadoPedido(id: number, estado: EstadoPedido): Promise<PedidoPersonal> {
-  await esperar(300)
-  return modificarPedido(id, (actual) => {
-    if (siguienteEstado(actual.estado, actual.tipoEntrega) !== estado) throw new Error('Cambio de estado no permitido')
-    const ahora = new Date().toISOString()
-    return { ...actual, estado, actualizadoEn: ahora, historial: [...actual.historial, { estado, en: ahora }] }
-  })
+  return aPedidoPersonal(await pedirApi<PedidoApi>('PATCH', `/pedidos/${id}/estado`, { estado }))
 }
 
-// Se puede cancelar desde cualquier estado en curso (solo ADMIN o CAJA). `por` es el nombre de quien cancela.
+// Solo ADMIN o CAJA. Quién canceló lo toma el back del token (`_por` queda por compatibilidad con las pantallas).
 export async function cancelarPedido(
   id: number,
   motivo: MotivoCancelacion,
   detalle: string,
-  por: string,
+  _por: string,
 ): Promise<PedidoPersonal> {
-  await esperar(300)
-  return modificarPedido(id, (actual) => {
-    if (!estaEnCurso(actual.estado)) throw new Error('Este pedido ya terminó y no se puede cancelar.')
-    const ahora = new Date().toISOString()
-    return {
-      ...actual,
-      estado: 'CANCELADO',
-      actualizadoEn: ahora,
-      motivoCancelacion: motivo,
-      detalleCancelacion: detalle.trim() || null,
-      canceladoPor: por,
-      historial: [...actual.historial, { estado: 'CANCELADO', en: ahora }],
-    }
-  })
+  const cuerpo = { estado: 'CANCELADO', motivoCancelacion: motivo, detalleCancelacion: detalle.trim() || undefined }
+  return aPedidoPersonal(await pedirApi<PedidoApi>('PATCH', `/pedidos/${id}/estado`, cuerpo))
 }
 
 // Marca el pago como recibido (una transferencia que llegó, o el efectivo cobrado)
 export async function confirmarPago(id: number): Promise<PedidoPersonal> {
-  await esperar(300)
-  return modificarPedido(id, (actual) => {
-    if (actual.estado === 'CANCELADO') throw new Error('El pedido está cancelado.')
-    if (actual.estadoPago === 'CONFIRMADO') return actual
-    const ahora = new Date().toISOString()
-    return { ...actual, estadoPago: 'CONFIRMADO', pagoConfirmadoEn: ahora, actualizadoEn: ahora }
-  })
+  return aPedidoPersonal(await pedirApi<PedidoApi>('PATCH', `/pedidos/${id}/pago`, { estadoPago: 'CONFIRMADO' }))
 }
 
 interface Oyentes {
@@ -85,25 +79,14 @@ interface Oyentes {
   alCambiar: (pedido: PedidoPersonal) => void // eventos "pedido:estado" y "pedido:pago": algo cambió en otro dispositivo
 }
 
-// TEMPORAL: simula el WebSocket mirando cada 2 segundos los pedidos guardados. Como todas las pestañas del navegador
-// comparten los datos, un pedido hecho en el checkout aparece en la cocina abierta en otra pestaña.
-// Con Socket.io real, esta función hace:
-//   const socket = io({ auth: { token: jwt } })
-//   socket.on('pedido:nuevo', alNuevo)
-//   socket.on('pedido:estado', alCambiar)
-//   socket.on('pedido:pago', alCambiar)
-// y devuelve una función que cierra la conexión (socket.disconnect()).
+// Socket.io con el token de la sesión: el back lo pone en la sala del personal y le manda el pedido completo
+// en cada evento. Devuelve una función que cierra la conexión (se usa al salir de la pantalla).
 export function suscribirseAPedidos({ alNuevo, alCambiar }: Oyentes): () => void {
-  // Qué versión (actualizadoEn) tenía cada pedido la última vez que se miró
-  const versiones = new Map(leerPedidos().map((pedido) => [pedido.id, pedido.actualizadoEn]))
-  const intervalo = setInterval(() => {
-    for (const pedido of leerPedidos()) {
-      const anterior = versiones.get(pedido.id)
-      if (anterior === pedido.actualizadoEn) continue
-      versiones.set(pedido.id, pedido.actualizadoEn)
-      if (anterior === undefined) alNuevo(pedido)
-      else alCambiar(pedido)
-    }
-  }, 2000)
-  return () => clearInterval(intervalo)
+  const socket = conectarSocket(true)
+  socket.on('pedido:nuevo', (pedido: PedidoApi) => alNuevo(aPedidoPersonal(pedido)))
+  socket.on('pedido:estado', (pedido: PedidoApi) => alCambiar(aPedidoPersonal(pedido)))
+  socket.on('pedido:pago', (pedido: PedidoApi) => alCambiar(aPedidoPersonal(pedido)))
+  return () => {
+    socket.disconnect()
+  }
 }

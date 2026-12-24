@@ -1,51 +1,48 @@
-import type { CambiosProducto, CatalogoAdmin, DatosProducto, ProductoAdmin } from '../tipos/admin'
-import { esperar } from '../utilidades/tiempo'
-import { guardarCatalogo, leerCatalogo } from './catalogoSimulado'
+import type { CambiosProducto, CatalogoAdmin, CategoriaAdmin, DatosProducto, ExtraAdmin, ProductoAdmin } from '../tipos/admin'
+import type { Ingrediente, Tamano } from '../tipos/carta'
+import { pedirApi } from './api'
 
-// TEMPORAL: simulan la API del admin. Los endpoints son una PROPUESTA para confirmar con el back
-// (todos requieren el token de un ADMIN):
-//   GET   /api/productos        -> productos de todas las categorías, también los dados de baja, y GET /api/categorias
+// Catálogo del admin (todos requieren el token de un ADMIN):
+//   GET   /api/categorias, /api/productos, /api/tamanos, /api/extras, /api/ingredientes
 //   POST  /api/productos        -> crea un producto
 //   PATCH /api/productos/:id    -> cambia solo los campos que se mandan (precio, disponible, activo, etc.)
 // Los productos nunca se borran: "desactivar" es mandar { activo: false }.
 
-// El back real también valida y responde 400 con { errors: [{ campo, mensaje }] }. Acá lanzamos un Error simple.
-function validar(cambios: CambiosProducto) {
-  if (cambios.nombre !== undefined && cambios.nombre.trim().length < 2) throw new Error('El nombre es obligatorio.')
-  if (cambios.precio !== undefined && (!Number.isInteger(cambios.precio) || cambios.precio <= 0)) {
-    throw new Error('El precio tiene que ser un número entero mayor a cero.')
-  }
-}
+// Las opciones vienen con `activo`: las dadas de baja no se muestran en el panel (es como si se hubieran borrado).
+type ConActivo<T> = T & { activo: boolean }
 
+// Junta todo en un solo objeto, que es lo que usan las pantallas del admin
 export async function obtenerCatalogoAdmin(): Promise<CatalogoAdmin> {
-  await esperar(300)
-  return leerCatalogo()
-}
-
-export async function crearProducto(datos: DatosProducto): Promise<ProductoAdmin> {
-  await esperar(400)
-  validar(datos)
-  const catalogo = leerCatalogo()
-  const nuevo: ProductoAdmin = {
-    id: Math.max(0, ...catalogo.productos.map((producto) => producto.id)) + 1,
-    ...datos,
-    disponible: true,
-    activo: true,
+  const [categorias, productos, tamanos, extras, ingredientes] = await Promise.all([
+    pedirApi<CategoriaAdmin[]>('GET', '/categorias'),
+    pedirApi<ProductoAdmin[]>('GET', '/productos'),
+    pedirApi<ConActivo<Tamano>[]>('GET', '/tamanos'),
+    pedirApi<ConActivo<ExtraAdmin>[]>('GET', '/extras'),
+    pedirApi<ConActivo<Ingrediente>[]>('GET', '/ingredientes'),
+  ])
+  const tamanosActivos = tamanos.filter((t) => t.activo).map(({ id, nombre, precioAdicional }) => ({ id, nombre, precioAdicional }))
+  const extrasActivos = extras.filter((e) => e.activo).map(({ id, nombre, precio, disponible }) => ({ id, nombre, precio, disponible }))
+  const ingredientesActivos = ingredientes.filter((i) => i.activo).map(({ id, nombre }) => ({ id, nombre }))
+  // Un producto puede seguir apuntando a una opción dada de baja: se saca para que no aparezca tildada
+  const quedan = (ids: number[], lista: { id: number }[]) => ids.filter((id) => lista.some((opcion) => opcion.id === id))
+  return {
+    categorias: [...categorias].sort((a, b) => a.orden - b.orden),
+    productos: productos.map((producto) => ({
+      ...producto,
+      tamanoIds: quedan(producto.tamanoIds, tamanosActivos),
+      extraIds: quedan(producto.extraIds, extrasActivos),
+      ingredienteIds: quedan(producto.ingredienteIds, ingredientesActivos),
+    })),
+    tamanos: tamanosActivos,
+    extras: extrasActivos,
+    ingredientes: ingredientesActivos,
   }
-  guardarCatalogo({ ...catalogo, productos: [...catalogo.productos, nuevo] })
-  return nuevo
 }
 
-export async function actualizarProducto(id: number, cambios: CambiosProducto): Promise<ProductoAdmin> {
-  await esperar(300)
-  validar(cambios)
-  const catalogo = leerCatalogo()
-  const actual = catalogo.productos.find((producto) => producto.id === id)
-  if (!actual) throw new Error('Producto inexistente.')
-  const actualizado: ProductoAdmin = { ...actual, ...cambios }
-  guardarCatalogo({
-    ...catalogo,
-    productos: catalogo.productos.map((producto) => (producto.id === id ? actualizado : producto)),
-  })
-  return actualizado
+export function crearProducto(datos: DatosProducto): Promise<ProductoAdmin> {
+  return pedirApi<ProductoAdmin>('POST', '/productos', datos)
+}
+
+export function actualizarProducto(id: number, cambios: CambiosProducto): Promise<ProductoAdmin> {
+  return pedirApi<ProductoAdmin>('PATCH', `/productos/${id}`, cambios)
 }

@@ -89,12 +89,6 @@ export default function PaginaLogin() {
           >
             {enviando ? 'Ingresando...' : 'Ingresar'}
           </button>
-
-          {/* TEMPORAL: ayuda para probar mientras la API es simulada. Se borra al conectar el back real. */}
-          <p className="rounded-lg bg-stone-100 p-3 text-sm text-stone-700">
-            Modo de prueba: cocina@hamburgueseria.local, admin@hamburgueseria.local o caja@hamburgueseria.local, con la
-            contraseña <strong>demo1234</strong>.
-          </p>
         </main>
       </form>
     </div>

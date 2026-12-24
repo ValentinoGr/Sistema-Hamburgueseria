@@ -1,44 +1,34 @@
 import type { EstadoLocal, ZonaEnvio } from '../tipos/pedido'
 import { diaComercial } from '../utilidades/fechas'
-import { estaAbierto } from '../utilidades/horarios'
-import { esperar } from '../utilidades/tiempo'
-import { leerLocal } from './localSimulado'
+import { pedirApi } from './api'
 
-// TEMPORAL: simulan la API pública del local. Cuando exista, cada función hace un fetch y el resto de la app no cambia.
-// Son async (devuelven una Promise) igual que lo será el fetch real: el código que las usa ya queda preparado.
-
-// Lo que lee el checkout: solo las zonas activas (el admin puede desactivar alguna)
-export async function obtenerZonasEnvio(): Promise<ZonaEnvio[]> {
-  await esperar(300)
-  return leerLocal()
-    .zonas.filter((zona) => zona.activa)
-    .map(({ id, nombre, costo }) => ({ id, nombre, costo })) // luego: fetch('/api/zonas-envio')
+// GET /api/zonas-envio (pública): solo las zonas activas
+export function obtenerZonasEnvio(): Promise<ZonaEnvio[]> {
+  return pedirApi<ZonaEnvio[]>('GET', '/zonas-envio')
 }
 
-// Igual que el back real: `abierto` sale de los horarios, y se puede pedir solo si está abierto y no pausado
-export function calcularEstadoLocal(): EstadoLocal {
-  const { configuracion } = leerLocal()
-  const abierto = estaAbierto(configuracion.horarios)
-  return {
-    abierto,
-    pedidosPausados: configuracion.pedidosPausados,
-    aceptaPedidos: abierto && !configuracion.pedidosPausados,
-    nombreLocal: configuracion.nombreLocal,
-    telefono: configuracion.telefono,
-    aliasTransferencia: configuracion.aliasTransferencia,
-    cbu: configuracion.cbu,
-    minutosAlerta: configuracion.minutosAlerta,
-    horarios: configuracion.horarios,
-  }
+// El back manda null en el teléfono o el alias si el dueño no los cargó. Las pantallas esperan texto.
+type EstadoLocalApi = Omit<EstadoLocal, 'telefono' | 'aliasTransferencia'> & {
+  telefono: string | null
+  aliasTransferencia: string | null
 }
 
+// GET /api/local/estado (pública). `abierto` sale de los horarios (hora de Argentina) y `aceptaPedidos`
+// es abierto && !pedidosPausados: es el que habilita el checkout.
 export async function obtenerEstadoLocal(): Promise<EstadoLocal> {
-  await esperar(300)
-  return calcularEstadoLocal() // luego: fetch('/api/local/estado')
+  const estado = await pedirApi<EstadoLocalApi>('GET', '/local/estado')
+  return { ...estado, telefono: estado.telefono ?? '', aliasTransferencia: estado.aliasTransferencia ?? '' }
 }
 
-// El día comercial de hoy ("YYYY-MM-DD"), según la hora de corte configurada. Es el día en que caen los pedidos de ahora.
-// TEMPORAL: el back real lo calcula con la hora de Argentina.
+// Hora de corte del día comercial. Se actualiza cuando el admin carga la configuración del local.
+let horaCorteDia = '06:00'
+
+export function recordarHoraCorte(hora: string) {
+  horaCorteDia = hora
+}
+
+// El día comercial de hoy ("YYYY-MM-DD"): se usa como fecha por defecto en los filtros.
+// Los informes y listados los calcula el back con la hora de Argentina; esto es solo el valor inicial del filtro.
 export function hoyComercial(): string {
-  return diaComercial(new Date(), leerLocal().configuracion.horaCorteDia)
+  return diaComercial(new Date(), horaCorteDia)
 }

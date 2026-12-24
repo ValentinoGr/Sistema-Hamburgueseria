@@ -14,7 +14,7 @@ import { formatearPrecio } from '../utilidades/formato'
 import logo from '../assets/logo_burger_pinta.jpg'
 
 export default function PaginaCarta() {
-  // Por ahora la carta es simulada (servicios/carta.ts). Más adelante esa función hace un fetch a GET /api/carta.
+  // La carta viene de GET /api/carta (servicios/carta.ts).
   const { datos, cargando, error } = useCargar(obtenerCarta)
   const carta = datos ?? []
   const { datos: local } = useCargar(obtenerEstadoLocal)
