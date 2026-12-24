@@ -1,6 +1,8 @@
 // POST /api/pedidos, GET /api/pedidos/seguimiento/:token, GET /api/pedidos, PATCH /:id/estado y PATCH /:id/pago.
 import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { Rol, type UsuarioSesion } from '@hamburgueseria/shared';
+import { LIMITE_PEDIDOS_WEB } from '../comun/limite-intentos.js';
 import { Publico } from '../auth/decoradores/publico.decorator.js';
 import { Roles } from '../auth/decoradores/roles.decorator.js';
 import { UsuarioActual } from '../auth/decoradores/usuario-actual.decorator.js';
@@ -14,8 +16,9 @@ import { FiltrarPedidosDto } from './dto/filtrar-pedidos.dto.js';
 export class PedidosController {
   constructor(private readonly pedidosService: PedidosService) {}
 
-  // El cliente hace su pedido desde la web (sin cuenta)
+  // El cliente hace su pedido desde la web (sin cuenta). Hasta 10 por minuto por IP, contra pedidos falsos en masa.
   @Publico()
+  @Throttle(LIMITE_PEDIDOS_WEB)
   @Post()
   crear(@Body() datos: CrearPedidoDto) {
     return this.pedidosService.crear(datos);

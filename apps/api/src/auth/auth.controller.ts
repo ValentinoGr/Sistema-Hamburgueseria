@@ -1,5 +1,7 @@
 // POST /api/auth/login, GET /api/auth/yo y POST /api/auth/cambiar-password.
 import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { LIMITE_LOGIN } from '../comun/limite-intentos.js';
 import type { UsuarioSesion } from '@hamburgueseria/shared';
 import { AuthService } from './auth.service.js';
 import { LoginDto } from './dto/login.dto.js';
@@ -12,7 +14,9 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   // Login: devuelve el token, cuándo vence y los datos del usuario. Público: todavía no hay token.
+  // Hasta 5 intentos por minuto por IP, para que no se puedan probar contraseñas sin parar.
   @Publico()
+  @Throttle(LIMITE_LOGIN)
   @Post('login')
   @HttpCode(200)
   login(@Body() datos: LoginDto) {

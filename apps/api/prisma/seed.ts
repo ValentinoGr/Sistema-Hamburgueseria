@@ -7,6 +7,13 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import bcrypt from 'bcryptjs';
 import { PrismaClient, Rol } from '../src/generated/prisma/client.js';
 
+// Freno de seguridad: el seed BORRA TODO. Solo corre si el .env dice PERMITIR_SEED=si (solo el de desarrollo)
+// y nunca con NODE_ENV=production. Para preparar la base de producción está prisma/inicializar.ts.
+if (process.env.PERMITIR_SEED !== 'si' || process.env.NODE_ENV === 'production') {
+  console.error('Seed cancelado: borra todos los datos. Solo corre con PERMITIR_SEED=si en el .env de desarrollo.');
+  process.exit(1);
+}
+
 // Conexión a la base
 const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
 const prisma = new PrismaClient({ adapter });
